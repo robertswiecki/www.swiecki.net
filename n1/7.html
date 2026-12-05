@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Gra's Game 2: Puppy's Golden Bone</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #e9e4d8;
+      background-image:
+        radial-gradient(circle at 20% 20%, rgba(255,255,255,0.6), transparent 60%),
+        radial-gradient(circle at 80% 80%, rgba(210,200,180,0.4), transparent 60%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-family: 'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', system-ui, sans-serif;
+      overflow: hidden;
+    }
+    .paper-frame {
+      position: relative;
+      width: min(96vw, calc(92vh * 1.4285));
+      aspect-ratio: 1000 / 700;
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 18px 45px rgba(40,35,25,0.18), 0 2px 8px rgba(40,35,25,0.1), inset 0 0 60px rgba(245,240,228,0.45);
+      overflow: hidden;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud-buttons {
+      position: absolute; top: 12px; right: 14px;
+      display: flex; align-items: center; gap: 7px; z-index: 5;
+    }
+    .gp-badge {
+      display: none; align-items: center; gap: 6px;
+      background: #fff5e6; border: 3px solid #964b3b; color: #7a392b;
+      border-radius: 10px; padding: 4px 10px; font-weight: 700;
+      font-size: clamp(10px, 1.15vw, 13px);
+    }
+    .gp-badge.connected { display: inline-flex; }
+    .gp-dot { width: 8px; height: 8px; border-radius: 50%; background: #26a83b; transition: transform 0.08s; }
+    .gp-badge.active .gp-dot { background: #eab308; transform: scale(1.4); }
+    .btn {
+      background: rgba(255,255,255,0.94); border: 3px solid #26a83b; color: #197828;
+      border-radius: 10px; padding: 4px 10px; font-family: inherit; font-weight: 700;
+      font-size: clamp(11px, 1.25vw, 14px); cursor: pointer;
+    }
+    .btn:hover { background: #eafaf0; transform: translateY(-1px); }
+    .btn.active-toggle { background: #964b3b; border-color: #964b3b; color: #fff; }
+    .overlay {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(255,255,255,0.72); backdrop-filter: blur(2px); z-index: 10;
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+    }
+    .overlay.visible { opacity: 1; pointer-events: auto; }
+    .card {
+      background: #fff; border: 5px solid #26a83b; border-radius: 20px;
+      padding: clamp(18px,3vw,32px) clamp(24px,4vw,44px); text-align: center;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.14); max-width: 85%;
+    }
+    .card.win { border-color: #eab308; }
+    .card.lose { border-color: #e62e3d; }
+    .card h1 { margin: 0 0 8px; font-size: clamp(22px,3.5vw,40px); color: #26a83b; }
+    .card.win h1 { color: #ca8a04; }
+    .card.lose h1 { color: #e62e3d; }
+    .card p { margin: 6px 0 18px; font-size: clamp(13px,1.7vw,18px); color: #444; }
+    .play-btn {
+      background: #26a83b; color: #fff; border: none; border-radius: 12px;
+      padding: 10px 26px; font-family: inherit; font-weight: 700;
+      font-size: clamp(14px,1.8vw,20px); cursor: pointer; box-shadow: 0 4px 0 #197828;
+    }
+    .touch-controls {
+      display: none; position: absolute; bottom: 14px; left: 16px; right: 16px;
+      justify-content: space-between; align-items: flex-end; pointer-events: none; z-index: 6;
+    }
+    .touch-controls.force-show { display: flex; }
+    .touch-group { display: flex; gap: 12px; pointer-events: auto; }
+    .touch-btn {
+      width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,0.88);
+      border: 4px solid #26a83b; color: #26a83b; font-size: 24px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.12);
+    }
+    .touch-btn.jump { width: 68px; height: 68px; border-color: #964b3b; color: #964b3b; }
+    .touch-btn.active { transform: scale(0.92); background: #eafaf0; }
+    @media (pointer: coarse) { .touch-controls { display: flex; } }
+    .footer-hint {
+      margin-top: 8px; font-size: clamp(11px,1.2vw,14px); color: #6b6355;
+      text-align: center; padding: 0 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="paper-frame">
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="hud-buttons">
+      <div class="gp-badge" id="gpBadge"><span class="gp-dot"></span><span id="gpLabel">Controller</span></div>
+      <button class="btn" id="padToggleBtn">Pad</button>
+      <button class="btn" id="soundBtn">Sound: ON</button>
+      <button class="btn" id="restartBtn">Restart</button>
+    </div>
+
+    <div class="overlay" id="overlay">
+      <div class="card" id="overlayCard">
+        <h1 id="overlayTitle">You Won!</h1>
+        <p id="overlayStats"></p>
+        <button class="play-btn" id="playAgainBtn">Play Again</button>
+      </div>
+    </div>
+
+    <div class="touch-controls" id="touchControls">
+      <div class="touch-group">
+        <button class="touch-btn" id="btnLeft">◀</button>
+        <button class="touch-btn" id="btnRight">▶</button>
+      </div>
+      <div class="touch-group">
+        <button class="touch-btn jump" id="btnJump">▲</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-hint">
+    <strong>Gra's Game 2:</strong> Cross the zigzag trail, watch the red ceiling, grab the 4 gems &amp; reach the Golden Bone! &nbsp;|&nbsp;
+    <strong>Move:</strong> Arrows / WASD / Stick / D-Pad &nbsp;|&nbsp; <strong>Jump:</strong> Space / A / B
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = 1000, H = 700;
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = W * dpr; canvas.height = H * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+
+      const COLORS = {
+        green: '#2da640',
+        red: '#e82e3f',
+        brown: '#8c3b32',
+        brownDark: '#59231d',
+        boneTan: '#dfb583',
+        yellow: '#f2d830',
+        orange: '#f28030',
+        blue: '#2694d9',
+        pink: '#de2a6c',
+        sig: '#2c2299'
+      };
+
+      // --- Web Audio ---
+      let audioCtx = null, soundEnabled = true;
+      function ensureAudio() {
+        if (!soundEnabled) return;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      }
+      function playTone(f1, f2, dur, type = 'sine', vol = 0.14) {
+        if (!soundEnabled || !audioCtx) return;
+        const t = audioCtx.currentTime;
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = type; o.frequency.setValueAtTime(f1, t);
+        o.frequency.exponentialRampToValueAtTime(Math.max(30, f2), t + dur);
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur);
+      }
+      const SFX = {
+        jump() { playTone(300, 620, 0.13, 'triangle', 0.14); },
+        gem(n) { playTone(480 + n * 110, 740 + n * 130, 0.18, 'sine', 0.16); },
+        hurt() { playTone(210, 68, 0.28, 'sawtooth', 0.14); },
+        win() {
+          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((n, i) =>
+            setTimeout(() => playTone(n, n * 1.02, 0.22, 'triangle', 0.15), i * 85));
+        }
+      };
+
+      // --- Level Layout (Gra Page 2) ---
+      const RED_CEILING_Y = 72;
+
+      const solidBlocks = [
+        // Start pen on bottom-right
+        { x: 744, y: 586, w: 152, h: 14, kind: 'floor' }, // Floor
+        { x: 744, y: 472, w: 14, h: 128, kind: 'wall' },  // Left wall of pen
+        // Left cliff wall & bottom-left Goal ledge
+        { x: 156, y: 312, w: 14, h: 184, kind: 'wall' },  // Cliff wall
+        { x: 48,  y: 484, w: 122, h: 14, kind: 'floor' }  // Goal bone ledge
+      ];
+
+      // One-way green platforms: Start pen top roof + Zigzag trail from right to left!
+      const trailSlopes = [
+        { x1: 770, y1: 452, x2: 896, y2: 452 }, // Start pen top roof (jump up through it!)
+        { x1: 656, y1: 320, x2: 738, y2: 394 }, // Segment 1 (rightmost slope)
+        { x1: 570, y1: 398, x2: 656, y2: 320 }, // Segment 2 (valley slope)
+        { x1: 424, y1: 254, x2: 570, y2: 398 }, // Segment 3 (big climb)
+        { x1: 360, y1: 318, x2: 424, y2: 254 }, // Segment 4 (left of big peak)
+        { x1: 164, y1: 312, x2: 360, y2: 318 }  // Segment 5 (flat left bridge)
+      ];
+
+      // Red spike dots on the zigzag vertices (from Gra's drawing!)
+      const redDots = [
+        { x: 656, y: 320, r: 9 },
+        { x: 570, y: 398, r: 9 },
+        { x: 488, y: 317, r: 9 },
+        { x: 424, y: 254, r: 9 },
+        { x: 358, y: 316, r: 8 },
+        { x: 278, y: 315, r: 8 }
+      ];
+
+      // 4 Colorful Floating Treats/Gems (exact colors & positions from Gra's drawing!)
+      const gems = [
+        { x: 548, y: 320, color: COLORS.orange, shape: 'orb',  collected: false },
+        { x: 472, y: 228, color: COLORS.blue,   shape: 'drop', collected: false },
+        { x: 318, y: 256, color: COLORS.yellow, shape: 'orb',  collected: false },
+        { x: 184, y: 252, color: COLORS.pink,   shape: 'orb',  collected: false }
+      ];
+
+      // Golden Dog Bone Goal on the far-left ledge
+      const boneGoal = { x: 100, y: 444, collected: false };
+
+      // Physics
+      const GRAVITY = 1480;
+      const MOVE_SPEED = 315;
+      const ACCEL = 2400;
+      const AIR_ACCEL = 1700;
+      const JUMP_VY = -665;
+
+      let state = 'playing', timeElapsed = 0, jumpCount = 0, hearts = 3, gemsGot = 0;
+      let animTime = 0, boilFrame = 0, boilTimer = 0, screenShake = 0, hintAlpha = 1;
+      let particles = [];
+
+      // Player: Cute Brown Floppy-Eared Puppy with floating mini Bone!
+      const player = {
+        x: 826, y: 556, w: 48, h: 46, vx: 0, vy: 0,
+        grounded: false, onSlope: null, facing: -1,
+        coyote: 0, jumpBuffer: 0, invuln: 0,
+        scaleX: 1, scaleY: 1, walkCycle: 0, blinkTimer: 2.2, isBlinking: false
+      };
+
+      // --- Universal Linux / 8BitDo-Friendly Controller Engine ---
+      const kb = { left: false, right: false, jump: false };
+      const touch = { left: false, right: false, jump: false };
+      const gp = { connected: false, index: null, restingAxes: [], moveX: 0, jump: false, prevRestart: false, prevConfirm: false };
+      let prevJumpHeld = false;
+
+      const gpBadge = document.getElementById('gpBadge');
+      const gpLabel = document.getElementById('gpLabel');
+
+      function setGamepadConnected(pad) {
+        if (pad) {
+          gp.connected = true; gp.index = pad.index;
+          gp.restingAxes = pad.axes ? Array.from(pad.axes) : [];
+          gpBadge.classList.add('connected');
+          const id = (pad.id || '').toLowerCase();
+          if (id.includes('8bitdo')) gpLabel.textContent = '8BitDo';
+          else if (id.includes('xbox') || id.includes('xinput')) gpLabel.textContent = 'Xbox Pad';
+          else if (id.includes('playstation') || id.includes('dual') || id.includes('054c')) gpLabel.textContent = 'PS Pad';
+          else if (id.includes('nintendo') || id.includes('pro controller')) gpLabel.textContent = 'Switch Pad';
+          else gpLabel.textContent = 'Controller';
+        } else {
+          gp.connected = false; gp.index = null; gp.moveX = 0; gp.jump = false;
+          gpBadge.classList.remove('connected', 'active');
+        }
+      }
+
+      window.addEventListener('gamepadconnected', (e) => setGamepadConnected(e.gamepad));
+      window.addEventListener('gamepaddisconnected', (e) => {
+        if (gp.index === e.gamepad.index) {
+          const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+          setGamepadConnected(pads.find(p => p && p.connected && p.index !== e.gamepad.index) || null);
+        }
+      });
+
+      function rumble(duration = 120, strong = 0.4, weak = 0.4) {
+        if (!navigator.getGamepads || gp.index === null) return;
+        const pad = navigator.getGamepads()[gp.index];
+        if (!pad) return;
+        try {
+          if (pad.vibrationActuator && pad.vibrationActuator.playEffect) {
+            pad.vibrationActuator.playEffect('dual-rumble', { startDelay: 0, duration, strongMagnitude: strong, weakMagnitude: weak });
+          } else if (pad.hapticActuators && pad.hapticActuators[0] && pad.hapticActuators[0].pulse) {
+            pad.hapticActuators[0].pulse(Math.max(strong, weak), duration);
+          }
+        } catch (_) {}
+      }
+
+      function pollGamepad() {
+        if (!navigator.getGamepads) return;
+        const pads = navigator.getGamepads();
+        let pad = gp.index !== null ? pads[gp.index] : null;
+        if (!pad || !pad.connected) {
+          pad = Array.from(pads).find(p => p && p.connected) || null;
+          if (pad) setGamepadConnected(pad);
+          else if (gp.connected) setGamepadConnected(null);
+        }
+        if (!pad) return;
+
+        const btn = (i) => Boolean(pad.buttons[i] && pad.buttons[i].pressed);
+        const axes = pad.axes || [];
+        const DEAD = 0.22;
+
+        let axisX = 0;
+        if (axes.length > 0 && Math.abs(axes[0]) > DEAD) {
+          axisX = Math.sign(axes[0]) * ((Math.abs(axes[0]) - DEAD) / (1 - DEAD));
+        }
+        for (const idx of [6, 4]) {
+          if (axes.length > idx && Math.abs(gp.restingAxes[idx] ?? 0) < 0.3 && Math.abs(axes[idx]) > 0.5) {
+            axisX = Math.sign(axes[idx]);
+          }
+        }
+        let hatUp = false;
+        if (axes.length > 9 && Math.abs(axes[9]) <= 1.05) {
+          const h = axes[9];
+          if (Math.abs(h - 0.714) < 0.15 || Math.abs(h - 1.0) < 0.15) axisX = -1;
+          if (Math.abs(h - (-0.429)) < 0.15 || Math.abs(h - (-0.714)) < 0.15 || Math.abs(h - (-0.143)) < 0.15) axisX = 1;
+          if (Math.abs(h - (-1.0)) < 0.15) hatUp = true;
+        }
+        if (btn(14)) axisX = -1;
+        else if (btn(15)) axisX = 1;
+        gp.moveX = Math.max(-1, Math.min(1, axisX));
+
+        let dpadUpAxis = false;
+        if (axes.length > 7 && Math.abs(gp.restingAxes[7] ?? 0) < 0.3 && axes[7] < -0.5) dpadUpAxis = true;
+        const jumpNow = btn(0) || btn(1) || btn(2) || btn(3) || btn(4) || btn(5) || btn(12) || dpadUpAxis || hatUp;
+        gp.jump = jumpNow;
+
+        const restartNow = btn(8) || btn(9);
+        if (restartNow && !gp.prevRestart) { ensureAudio(); resetGame(); }
+        gp.prevRestart = restartNow;
+
+        const confirmNow = btn(0) || btn(1);
+        if (confirmNow && !gp.prevConfirm && state !== 'playing') { ensureAudio(); resetGame(); }
+        gp.prevConfirm = confirmNow;
+
+        const isActive = jumpNow || Math.abs(gp.moveX) > 0.15;
+        gpBadge.classList.toggle('active', isActive);
+        if (isActive) ensureAudio();
+      }
+
+      function getInput() {
+        const digitalX = ((kb.right || touch.right) ? 1 : 0) - ((kb.left || touch.left) ? 1 : 0);
+        const moveX = digitalX !== 0 ? digitalX : gp.moveX;
+        const jumpHeld = kb.jump || touch.jump || gp.jump;
+        const jumpJustPressed = jumpHeld && !prevJumpHeld;
+        prevJumpHeld = jumpHeld;
+        return { moveX, jumpHeld, jumpJustPressed };
+      }
+
+      function setKey(code, pressed) {
+        if (pressed) ensureAudio();
+        if (code === 'ArrowLeft' || code === 'KeyA') kb.left = pressed;
+        if (code === 'ArrowRight' || code === 'KeyD') kb.right = pressed;
+        if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') kb.jump = pressed;
+        if (pressed && code === 'KeyR') resetGame();
+        if (pressed && (code === 'Enter' || code === 'Space') && state !== 'playing') resetGame();
+      }
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
+        setKey(e.code, true);
+      });
+      window.addEventListener('keyup', (e) => setKey(e.code, false));
+
+      function bindTouch(id, name) {
+        const el = document.getElementById(id);
+        const on = (e) => { e.preventDefault(); ensureAudio(); el.classList.add('active'); touch[name] = true; };
+        const off = (e) => { e.preventDefault(); el.classList.remove('active'); touch[name] = false; };
+        el.addEventListener('pointerdown', on);
+        el.addEventListener('pointerup', off);
+        el.addEventListener('pointercancel', off);
+        el.addEventListener('pointerleave', off);
+      }
+      bindTouch('btnLeft', 'left'); bindTouch('btnRight', 'right'); bindTouch('btnJump', 'jump');
+
+      // UI
+      const overlay = document.getElementById('overlay');
+      const overlayCard = document.getElementById('overlayCard');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlayStats = document.getElementById('overlayStats');
+      const touchControls = document.getElementById('touchControls');
+      const padToggleBtn = document.getElementById('padToggleBtn');
+      const soundBtn = document.getElementById('soundBtn');
+
+      padToggleBtn.addEventListener('click', () => {
+        const shown = touchControls.classList.toggle('force-show');
+        padToggleBtn.classList.toggle('active-toggle', shown);
+      });
+      soundBtn.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        soundBtn.textContent = soundEnabled ? 'Sound: ON' : 'Sound: OFF';
+        if (soundEnabled) ensureAudio();
+      });
+      document.getElementById('restartBtn').addEventListener('click', () => { ensureAudio(); resetGame(); });
+      document.getElementById('playAgainBtn').addEventListener('click', () => { ensureAudio(); resetGame(); });
+
+      function showOverlay(kind) {
+        overlayCard.className = 'card ' + kind;
+        if (kind === 'win') {
+          overlayTitle.textContent = 'Good Puppy! You Won!';
+          const bonus = gemsGot === gems.length ? ' ★ All 4 Gems!' : '';
+          overlayStats.textContent = `Time: ${timeElapsed.toFixed(1)}s  •  Gems: ${gemsGot}/4${bonus}  •  Jumps: ${jumpCount}`;
+          document.getElementById('playAgainBtn').textContent = 'Play Again';
+        } else {
+          overlayTitle.textContent = 'Out of Hearts!';
+          overlayStats.textContent = 'Hop carefully over the red dots and avoid the red ceiling!';
+          document.getElementById('playAgainBtn').textContent = 'Try Again';
+        }
+        overlay.classList.add('visible');
+      }
+
+      function spawnStart() {
+        player.x = 826; player.y = 556; player.vx = 0; player.vy = 0;
+        player.grounded = false; player.onSlope = null; player.facing = -1;
+        player.scaleX = 1; player.scaleY = 1;
+      }
+
+      function resetGame() {
+        state = 'playing'; timeElapsed = 0; jumpCount = 0; hearts = 3; gemsGot = 0;
+        screenShake = 0; boneGoal.collected = false;
+        gems.forEach(g => { g.collected = false; });
+        player.invuln = 0; player.jumpBuffer = 0; particles = [];
+        spawnStart();
+        overlay.classList.remove('visible');
+      }
+
+      function addParticles(x, y, color, count = 10, speed = 220, up = true) {
+        for (let i = 0; i < count; i++) {
+          const a = up ? -Math.PI * Math.random() : Math.PI * 2 * Math.random();
+          const s = speed * (0.35 + Math.random() * 0.75);
+          particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - (up ? 50 : 0), size: 4 + Math.random() * 5, color, life: 0.4 + Math.random() * 0.45, maxLife: 0.85 });
+        }
+      }
+
+      function hurtPlayer(respawn, fromX = player.x) {
+        if (player.invuln > 0 || state !== 'playing') return;
+        hearts -= 1; screenShake = 10;
+        SFX.hurt(); rumble(220, 0.7, 0.5);
+        addParticles(player.x, player.y, COLORS.red, 16, 240, false);
+        if (hearts <= 0) { state = 'lost'; showOverlay('lose'); return; }
+        player.invuln = 1.5;
+        if (respawn) { spawnStart(); player.vy = -160; }
+        else { player.vy = -340; player.vx = player.x < fromX ? -200 : 200; player.grounded = false; }
+      }
+
+      function slopeYAt(p, x) {
+        const t = Math.max(0, Math.min(1, (x - p.x1) / (p.x2 - p.x1)));
+        return p.y1 + t * (p.y2 - p.y1);
+      }
+
+      function update(dt) {
+        pollGamepad();
+        const input = getInput();
+
+        animTime += dt;
+        boilTimer += dt;
+        if (boilTimer > 0.14) { boilTimer = 0; boilFrame = (boilFrame + 1) % 3; }
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 28);
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) { particles.splice(i, 1); continue; }
+          p.vy += 520 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        }
+
+        if (state === 'won') {
+          player.vy += GRAVITY * dt;
+          player.y += player.vy * dt;
+          if (player.y + player.h / 2 >= 484) {
+            player.y = 484 - player.h / 2;
+            player.vy = -310;
+            player.scaleX = 1.2; player.scaleY = 0.82;
+          }
+          player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 10);
+          player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 10);
+          return;
+        }
+        if (state !== 'playing') return;
+
+        timeElapsed += dt;
+        if (timeElapsed > 4 && hintAlpha > 0) hintAlpha = Math.max(0, hintAlpha - dt * 0.45);
+        if (input.jumpJustPressed) player.jumpBuffer = 0.12;
+        if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+        if (player.coyote > 0) player.coyote = Math.max(0, player.coyote - dt);
+        if (player.jumpBuffer > 0) player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+
+        player.blinkTimer -= dt;
+        if (player.blinkTimer <= 0) {
+          player.isBlinking = !player.isBlinking;
+          player.blinkTimer = player.isBlinking ? 0.11 : (2.1 + Math.random() * 2.5);
+        }
+
+        if (Math.abs(input.moveX) > 0.05) player.facing = Math.sign(input.moveX);
+        const accel = player.grounded ? ACCEL : AIR_ACCEL;
+        const targetVx = input.moveX * MOVE_SPEED;
+        if (player.vx < targetVx) player.vx = Math.min(targetVx, player.vx + accel * dt);
+        else if (player.vx > targetVx) player.vx = Math.max(targetVx, player.vx - accel * dt);
+
+        if (player.grounded && Math.abs(player.vx) > 25) player.walkCycle += dt * Math.abs(player.vx) * 0.05;
+
+        if (player.jumpBuffer > 0 && (player.grounded || player.coyote > 0)) {
+          player.vy = JUMP_VY;
+          player.grounded = false; player.onSlope = null;
+          player.coyote = 0; player.jumpBuffer = 0;
+          player.scaleX = 0.8; player.scaleY = 1.24;
+          jumpCount++; SFX.jump();
+          addParticles(player.x, player.y + player.h / 2, COLORS.green, 6, 120, true);
+        }
+
+        if (!input.jumpHeld && player.vy < -230) player.vy *= Math.pow(0.45, dt * 10);
+
+        player.vy = Math.min(1050, player.vy + GRAVITY * dt);
+
+        const prevX = player.x, prevY = player.y, prevBottom = prevY + player.h / 2;
+
+        // Horizontal movement
+        player.x += player.vx * dt;
+        if (player.x - player.w / 2 < 8) { player.x = 8 + player.w / 2; player.vx = 0; }
+        if (player.x + player.w / 2 > W - 8) { player.x = W - 8 - player.w / 2; player.vx = 0; }
+
+        for (const b of solidBlocks) {
+          if (player.x + player.w / 2 > b.x && player.x - player.w / 2 < b.x + b.w &&
+              player.y + player.h / 2 > b.y + 4 && player.y - player.h / 2 < b.y + b.h - 4) {
+            if (player.vx > 0 && prevX + player.w / 2 <= b.x + 8) { player.x = b.x - player.w / 2; player.vx = 0; }
+            else if (player.vx < 0 && prevX - player.w / 2 >= b.x + b.w - 8) { player.x = b.x + b.w + player.w / 2; player.vx = 0; }
+          }
+        }
+
+        // Vertical movement
+        const wasGrounded = player.grounded, prevSlope = player.onSlope;
+        player.y += player.vy * dt;
+        player.grounded = false; player.onSlope = null;
+
+        for (const b of solidBlocks) {
+          if (player.x + player.w / 2 > b.x + 3 && player.x - player.w / 2 < b.x + b.w - 3 &&
+              player.y + player.h / 2 > b.y && player.y - player.h / 2 < b.y + b.h) {
+            if (player.vy >= 0 && prevBottom <= b.y + 18) {
+              player.y = b.y - player.h / 2;
+              if (!wasGrounded && player.vy > 220) { player.scaleX = 1.2; player.scaleY = 0.82; }
+              player.vy = 0; player.grounded = true;
+            } else if (player.vy < 0 && prevY - player.h / 2 >= b.y + b.h - 16) {
+              player.y = b.y + b.h + player.h / 2; player.vy = 0;
+            }
+          }
+        }
+
+        // Zigzag trail one-way slope collision
+        if (!player.grounded && player.vy >= 0) {
+          const fw = player.w * 0.36;
+          for (const plat of trailSlopes) {
+            if (player.x + fw >= plat.x1 && player.x - fw <= plat.x2) {
+              const sy = slopeYAt(plat, player.x);
+              const cb = player.y + player.h / 2;
+              const snap = (prevSlope && trailSlopes.includes(prevSlope)) ? 26 : 16;
+              if (prevBottom <= sy + snap && cb >= sy - 8) {
+                player.y = sy - player.h / 2;
+                if (!wasGrounded && player.vy > 240) { player.scaleX = 1.2; player.scaleY = 0.82; }
+                player.vy = 0; player.grounded = true; player.onSlope = plat;
+                break;
+              }
+            }
+          }
+        }
+
+        if (!player.grounded && prevSlope && player.vy >= 0 && player.vy < 180) {
+          for (const plat of trailSlopes) {
+            if (player.x >= plat.x1 - 10 && player.x <= plat.x2 + 10) {
+              const sy = slopeYAt(plat, player.x);
+              if (Math.abs((player.y + player.h / 2) - sy) < 22) {
+                player.y = sy - player.h / 2; player.vy = 0; player.grounded = true; player.onSlope = plat;
+                break;
+              }
+            }
+          }
+        }
+
+        if (player.grounded) player.coyote = 0.12;
+        player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 13);
+        player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 13);
+
+        // Collect 4 colorful floating treats!
+        for (const g of gems) {
+          if (!g.collected && Math.hypot(player.x - g.x, player.y - g.y) < 34) {
+            g.collected = true;
+            gemsGot += 1;
+            SFX.gem(gemsGot);
+            rumble(70, 0.18, 0.4);
+            addParticles(g.x, g.y, g.color, 14, 210, false);
+          }
+        }
+
+        // Hazard 1: Red Laser Ceiling at top!
+        if (player.y - player.h / 2 < RED_CEILING_Y + 4 && player.x > 36 && player.x < 920) {
+          player.y = RED_CEILING_Y + player.h / 2 + 6;
+          player.vy = 220;
+          hurtPlayer(false, player.x);
+        }
+
+        // Hazard 2: Red Dots on the zigzag vertices
+        for (const d of redDots) {
+          if (Math.hypot(player.x - d.x, (player.y + 12) - d.y) < 18) {
+            hurtPlayer(false, d.x);
+            break;
+          }
+        }
+
+        // Fall off bottom
+        if (player.y - player.h / 2 > H + 30) hurtPlayer(true);
+
+        // Win: Giant Golden Bone!
+        if (!boneGoal.collected && Math.hypot(player.x - boneGoal.x, player.y - boneGoal.y) < 54) {
+          boneGoal.collected = true; state = 'won';
+          SFX.win(); rumble(150, 0.4, 0.75);
+          setTimeout(() => rumble(220, 0.5, 0.85), 180);
+          [COLORS.yellow, COLORS.pink, COLORS.blue, COLORS.orange, COLORS.green].forEach(c =>
+            addParticles(boneGoal.x, boneGoal.y, c, 12, 320, false));
+          setTimeout(() => showOverlay('win'), 600);
+        }
+      }
+
+      // --- Hand-Drawn Marker Rendering ---
+      function wobble(seed) {
+        const s = Math.sin(seed * 127.1 + boilFrame * 311.7) * 43758.5453;
+        return (s - Math.floor(s) - 0.5) * 2.0;
+      }
+      function drawMarkerLine(x1, y1, x2, y2, color, width = 8.5, seed = 1) {
+        ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width;
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x1 + wobble(seed) * 0.5, y1 + wobble(seed + 1) * 0.5);
+        ctx.quadraticCurveTo((x1 + x2) / 2 + wobble(seed + 2), (y1 + y2) / 2 + wobble(seed + 3), x2 + wobble(seed + 4) * 0.5, y2 + wobble(seed + 5) * 0.5);
+        ctx.stroke(); ctx.restore();
+      }
+
+      function drawLevel() {
+        // Red horizontal ceiling line across the top (exact match to Gra's Page 2!)
+        ctx.save();
+        ctx.strokeStyle = `rgba(232, 46, 63, ${0.18 + Math.sin(animTime * 6) * 0.08})`;
+        ctx.lineWidth = 18; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(38, RED_CEILING_Y); ctx.lineTo(914, RED_CEILING_Y); ctx.stroke();
+        ctx.restore();
+        drawMarkerLine(38, RED_CEILING_Y, 914, RED_CEILING_Y, COLORS.red, 8.5, 5);
+
+        // Start pen (bottom-right)
+        drawMarkerLine(750, 474, 750, 592, COLORS.green, 8.5, 10);
+        drawMarkerLine(750, 592, 896, 592, COLORS.green, 8.5, 12);
+
+        // Left cliff wall & bottom-left goal ledge
+        drawMarkerLine(162, 314, 162, 490, COLORS.green, 8.5, 14);
+        drawMarkerLine(50, 490, 162, 490, COLORS.green, 8.5, 16);
+
+        // Zigzag green trail + Start pen top bar
+        trailSlopes.forEach((p, i) => {
+          drawMarkerLine(p.x1, p.y1, p.x2, p.y2, COLORS.green, 8.5, 60 + i * 9);
+        });
+
+        // Red hazard dots along vertices
+        redDots.forEach((d, i) => {
+          const p = 1 + Math.sin(animTime * 5 + i) * 0.12;
+          ctx.save();
+          ctx.translate(d.x, d.y);
+          ctx.scale(p, p);
+          ctx.fillStyle = COLORS.red;
+          ctx.beginPath(); ctx.arc(0, 0, d.r, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#b91c2b'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.restore();
+        });
+
+        // 4 Colorful Floating Gems/Treats
+        gems.forEach((g, i) => {
+          if (g.collected) return;
+          const bob = Math.sin(animTime * 3.8 + i * 1.4) * 5;
+          ctx.save();
+          ctx.translate(g.x, g.y + bob);
+          ctx.fillStyle = g.color;
+          ctx.strokeStyle = g.color;
+          if (g.shape === 'drop') {
+            ctx.beginPath();
+            ctx.moveTo(0, -15);
+            ctx.bezierCurveTo(13, -2, 13, 14, 0, 14);
+            ctx.bezierCurveTo(-13, 14, -13, -2, 0, -15);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.beginPath(); ctx.ellipse(0, 0, 11, 13, 0, 0, Math.PI * 2); ctx.fill();
+          }
+          // Shiny dot
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          ctx.beginPath(); ctx.arc(-3, -4, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        });
+
+        // Gra's signature in blue/purple marker!
+        ctx.save();
+        ctx.font = '700 48px "Comic Sans MS", "Chalkboard SE", cursive';
+        ctx.fillStyle = COLORS.sig;
+        ctx.textAlign = 'center';
+        ctx.fillText('Gra', 392, 516);
+        ctx.restore();
+      }
+
+      function drawBone(cx, cy, scale = 1, angle = -0.6, glowing = true, showText = false) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.scale(scale, scale);
+
+        const drawBoneShape = () => {
+          ctx.beginPath();
+          ctx.moveTo(-24, -8); ctx.lineTo(24, -8);
+          ctx.arc(30, -12, 11, Math.PI * 0.75, Math.PI * 2.15);
+          ctx.arc(30, 12, 11, -Math.PI * 0.15, Math.PI * 1.25);
+          ctx.lineTo(-24, 8);
+          ctx.arc(-30, 12, 11, -Math.PI * 0.25, Math.PI * 1.15);
+          ctx.arc(-30, -12, 11, Math.PI * 0.85, Math.PI * 2.25);
+          ctx.closePath();
+        };
+
+        drawBoneShape();
+        ctx.fillStyle = glowing ? '#f8e6c4' : COLORS.boneTan;
+        ctx.fill();
+        ctx.strokeStyle = glowing ? COLORS.yellow : '#c59258';
+        ctx.lineWidth = glowing ? 7 : 4.5;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        ctx.restore();
+
+        if (showText) {
+          ctx.save();
+          ctx.font = '900 32px "Comic Sans MS", "Chalkboard SE", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.globalAlpha = boneGoal.collected ? 1 : 0.88;
+          ctx.strokeStyle = 'rgba(200, 160, 10, 0.35)'; ctx.lineWidth = 4;
+          ctx.strokeText('you', cx - 6, cy - 84);
+          ctx.strokeText('won', cx - 4, cy - 50);
+          ctx.fillStyle = COLORS.yellow;
+          ctx.fillText('you', cx - 6, cy - 84);
+          ctx.fillText('won', cx - 4, cy - 50);
+          ctx.restore();
+        }
+      }
+
+      function drawPuppy() {
+        if (player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0) return;
+        ctx.save();
+        ctx.translate(player.x, player.y + player.h / 2);
+        ctx.scale(player.scaleX, player.scaleY);
+        ctx.translate(0, -player.h / 2);
+
+        const f = player.facing;
+        const earFlop = player.grounded ? Math.sin(player.walkCycle) * 0.12 : -0.25;
+
+        // Floating Mini Tan Bone above puppy's head (just like Gra drew!)
+        drawBone(6, -38 + Math.sin(animTime * 4.5) * 3, 0.38, 0.3, false, false);
+
+        // Floppy Brown Puppy Ears
+        ctx.fillStyle = COLORS.brown;
+        ctx.strokeStyle = COLORS.brownDark; ctx.lineWidth = 3;
+
+        ctx.save();
+        ctx.translate(-17, -6); ctx.rotate(0.25 + earFlop);
+        ctx.beginPath(); ctx.ellipse(-5, 10, 9, 19, 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.translate(17, -6); ctx.rotate(-0.25 - earFlop);
+        ctx.beginPath(); ctx.ellipse(5, 10, 9, 19, -0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        // Round Brown Puppy Head
+        ctx.fillStyle = COLORS.brown;
+        ctx.beginPath(); ctx.ellipse(0, 2, 20, 19, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        // Big Cute Puppy Eyes (exact round dark-outlined eyes from Gra's drawing!)
+        if (player.isBlinking) {
+          ctx.strokeStyle = '#1e1010'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-11 + f * 2, -2); ctx.lineTo(-3 + f * 2, -2);
+          ctx.moveTo(3 + f * 2, -2);  ctx.lineTo(11 + f * 2, -2);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#fff';
+          ctx.strokeStyle = '#1e1010'; ctx.lineWidth = 3.2;
+          ctx.beginPath(); ctx.arc(-7 + f * 2, -2, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.arc(7 + f * 2, -2, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#1e1010';
+          ctx.beginPath();
+          ctx.arc(-7 + f * 3, -2, 2.8, 0, Math.PI * 2);
+          ctx.arc(7 + f * 3, -2, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Cute Puppy Nose & Mouth
+        ctx.fillStyle = '#1e1010';
+        ctx.beginPath(); ctx.ellipse(f * 2, 7, 3.8, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#1e1010'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(f * 2, 12, 4, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+
+        if (boneGoal.collected) drawBone(0, -48, 0.55, -0.2, true, false);
+        ctx.restore();
+      }
+
+      function drawHUD() {
+        ctx.save();
+        // Hearts (top-left, safely above the red ceiling)
+        for (let i = 0; i < 3; i++) {
+          const hx = 44 + i * 30, hy = 34;
+          ctx.beginPath();
+          ctx.moveTo(hx, hy + 8);
+          ctx.bezierCurveTo(hx - 12, hy - 2, hx - 10, hy - 12, hx, hy - 5);
+          ctx.bezierCurveTo(hx + 10, hy - 12, hx + 12, hy - 2, hx, hy + 8);
+          ctx.closePath();
+          if (i < hearts) { ctx.fillStyle = COLORS.red; ctx.fill(); }
+          ctx.strokeStyle = COLORS.red; ctx.lineWidth = 2.6; ctx.stroke();
+        }
+
+        // Gem counter & timer
+        ctx.font = '700 18px "Comic Sans MS", "Chalkboard SE", sans-serif';
+        ctx.fillStyle = '#4a5568'; ctx.textAlign = 'left';
+        ctx.fillText(`Gems: ${gemsGot}/4  •  ${timeElapsed.toFixed(1)}s`, 144, 40);
+
+        if (hintAlpha > 0 && state === 'playing') {
+          ctx.globalAlpha = hintAlpha * 0.85;
+          ctx.textAlign = 'center'; ctx.fillStyle = COLORS.brown;
+          ctx.fillText('Watch the red ceiling & grab the Golden Bone!', 520, 40);
+        }
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.save();
+        if (screenShake > 0) ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+        drawLevel();
+        drawBone(boneGoal.x, boneGoal.y + (boneGoal.collected ? 0 : Math.sin(animTime * 3.4) * 4), boneGoal.collected ? 0.001 : 1, -0.58, true, true);
+        drawPuppy();
+        for (const p of particles) {
+          const a = Math.max(0, p.life / p.maxLife);
+          ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.size * a, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+        drawHUD();
+        ctx.restore();
+      }
+
+      let last = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - last) / 1000, 0.033);
+        last = now;
+        update(dt); render();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

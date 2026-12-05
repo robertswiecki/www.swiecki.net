@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Game 1: Bow Cube &amp; The Secret Vault</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #e9e4d8;
+      background-image:
+        radial-gradient(circle at 20% 20%, rgba(255,255,255,0.6), transparent 60%),
+        radial-gradient(circle at 80% 80%, rgba(210,200,180,0.4), transparent 60%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-family: 'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', system-ui, sans-serif;
+      overflow: hidden;
+    }
+    .paper-frame {
+      position: relative;
+      width: min(96vw, calc(92vh * 1.4285));
+      aspect-ratio: 1000 / 700;
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 18px 45px rgba(40,35,25,0.18), 0 2px 8px rgba(40,35,25,0.1), inset 0 0 60px rgba(245,240,228,0.45);
+      overflow: hidden;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud-buttons {
+      position: absolute; top: 12px; right: 14px;
+      display: flex; align-items: center; gap: 7px; z-index: 5;
+    }
+    .gp-badge {
+      display: none; align-items: center; gap: 6px;
+      background: #f2efff; border: 3px solid #4a2fb5; color: #4a2fb5;
+      border-radius: 10px; padding: 4px 10px; font-weight: 700;
+      font-size: clamp(10px, 1.15vw, 13px);
+    }
+    .gp-badge.connected { display: inline-flex; }
+    .gp-dot { width: 8px; height: 8px; border-radius: 50%; background: #1e9e75; transition: transform 0.08s; }
+    .gp-badge.active .gp-dot { background: #eab308; transform: scale(1.4); }
+    .btn {
+      background: rgba(255,255,255,0.94); border: 3px solid #1e9e75; color: #166e52;
+      border-radius: 10px; padding: 4px 10px; font-family: inherit; font-weight: 700;
+      font-size: clamp(11px, 1.25vw, 14px); cursor: pointer;
+    }
+    .btn:hover { background: #eafaf4; transform: translateY(-1px); }
+    .btn.active-toggle { background: #4a2fb5; border-color: #4a2fb5; color: #fff; }
+    .overlay {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(255,255,255,0.74); backdrop-filter: blur(2px); z-index: 10;
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+    }
+    .overlay.visible { opacity: 1; pointer-events: auto; }
+    .card {
+      background: #fff; border: 5px solid #1e9e75; border-radius: 20px;
+      padding: clamp(18px,3vw,32px) clamp(24px,4vw,44px); text-align: center;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.14); max-width: 85%;
+    }
+    .card.win { border-color: #eab308; }
+    .card.lose { border-color: #e62e45; }
+    .card h1 { margin: 0 0 8px; font-size: clamp(22px,3.5vw,38px); color: #1e9e75; }
+    .card.win h1 { color: #ca8a04; }
+    .card.lose h1 { color: #e62e45; }
+    .card p { margin: 6px 0 18px; font-size: clamp(13px,1.7vw,18px); color: #444; }
+    .play-btn {
+      background: #1e9e75; color: #fff; border: none; border-radius: 12px;
+      padding: 10px 26px; font-family: inherit; font-weight: 700;
+      font-size: clamp(14px,1.8vw,20px); cursor: pointer; box-shadow: 0 4px 0 #146c50;
+    }
+    .touch-controls {
+      display: none; position: absolute; bottom: 14px; left: 16px; right: 16px;
+      justify-content: space-between; align-items: flex-end; pointer-events: none; z-index: 6;
+    }
+    .touch-controls.force-show { display: flex; }
+    .touch-group { display: flex; gap: 12px; pointer-events: auto; }
+    .touch-btn {
+      width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,0.88);
+      border: 4px solid #1e9e75; color: #1e9e75; font-size: 24px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.12);
+    }
+    .touch-btn.jump { width: 68px; height: 68px; border-color: #4a2fb5; color: #4a2fb5; }
+    .touch-btn.active { transform: scale(0.92); background: #e8faf4; }
+    @media (pointer: coarse) { .touch-controls { display: flex; } }
+    .footer-hint {
+      margin-top: 8px; font-size: clamp(11px,1.2vw,14px); color: #6b6355;
+      text-align: center; padding: 0 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="paper-frame">
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="hud-buttons">
+      <div class="gp-badge" id="gpBadge"><span class="gp-dot"></span><span id="gpLabel">Controller</span></div>
+      <button class="btn" id="padToggleBtn">Pad</button>
+      <button class="btn" id="soundBtn">Sound: ON</button>
+      <button class="btn" id="restartBtn">Restart</button>
+    </div>
+
+    <div class="overlay" id="overlay">
+      <div class="card" id="overlayCard">
+        <h1 id="overlayTitle">Vault Unlocked!</h1>
+        <p id="overlayStats"></p>
+        <button class="play-btn" id="playAgainBtn">Play Again</button>
+      </div>
+    </div>
+
+    <div class="touch-controls" id="touchControls">
+      <div class="touch-group">
+        <button class="touch-btn" id="btnLeft">◀</button>
+        <button class="touch-btn" id="btnRight">▶</button>
+      </div>
+      <div class="touch-group">
+        <button class="touch-btn jump" id="btnJump">▲</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-hint">
+    <strong>Game 1 (Page 1):</strong> Climb over the top-left wall to hit the Purple Arrow Launcher! &nbsp;|&nbsp;
+    <strong>Move:</strong> Arrows / WASD / Stick / D-Pad &nbsp;|&nbsp; <strong>Jump:</strong> Space / A / B
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = 1000, H = 700;
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = W * dpr; canvas.height = H * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+
+      const COLORS = {
+        green: '#1e9e75', greenLight: '#e9fbf4',
+        red: '#e62e45', redLight: '#fff0f2',
+        purple: '#4a2fb5', purpleLight: '#f2efff',
+        yellow: '#f2d63b', yellowDark: '#d6a913'
+      };
+
+      // --- Web Audio ---
+      let audioCtx = null, soundEnabled = true;
+      function ensureAudio() {
+        if (!soundEnabled) return;
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      }
+      function playTone(f1, f2, dur, type = 'sine', vol = 0.14) {
+        if (!soundEnabled || !audioCtx) return;
+        const t = audioCtx.currentTime;
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = type; o.frequency.setValueAtTime(f1, t);
+        o.frequency.exponentialRampToValueAtTime(Math.max(30, f2), t + dur);
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur);
+      }
+      const SFX = {
+        jump() { playTone(270, 580, 0.14, 'triangle', 0.14); },
+        boost() {
+          playTone(220, 880, 0.24, 'sawtooth', 0.11);
+          setTimeout(() => playTone(520, 1040, 0.16, 'triangle', 0.12), 60);
+        },
+        hurt() { playTone(210, 70, 0.28, 'sawtooth', 0.14); },
+        win() {
+          [523.25, 659.25, 783.99, 1046.5].forEach((n, i) =>
+            setTimeout(() => playTone(n, n * 1.03, 0.22, 'triangle', 0.16), i * 95));
+        }
+      };
+
+      // --- Level Geometry (Page 1 rotated 90° CW) ---
+      const LAVA_BOTTOM_Y = 648;
+      const LAVA_RIGHT_X = 918;
+
+      const solidBlocks = [
+        // Start room (bottom-left)
+        { x: 112, y: 444, w: 14, h: 164, color: COLORS.green, kind: 'wall' },
+        { x: 112, y: 598, w: 160, h: 14, color: COLORS.green, kind: 'floor' },
+        // Crown Vault (middle-left, open on the LEFT side!)
+        { x: 112, y: 312, w: 160, h: 14, color: COLORS.green, kind: 'wall' }, // Vault ceiling
+        { x: 258, y: 312, w: 14, h: 144, color: COLORS.green, kind: 'wall' }, // Vault right wall
+        { x: 112, y: 442, w: 160, h: 14, color: COLORS.green, kind: 'floor' }, // Vault floor / Start ceiling
+        // Upper-left vertical wall separating drop chute from middle
+        { x: 112, y: 92, w: 14, h: 224, color: COLORS.green, kind: 'wall' },
+        // Green catch ledge under the purple arrow launcher on far left
+        { x: 10, y: 442, w: 96, h: 14, color: COLORS.green, kind: 'floor' },
+        // Monster shelter right backboard
+        { x: 596, y: 394, w: 14, h: 78, color: COLORS.green, kind: 'wall' },
+        // 3 Purple Blocks bridge
+        { x: 332, y: 526, w: 40, h: 64, color: COLORS.purple, kind: 'purpleBlock' },
+        { x: 374, y: 526, w: 40, h: 64, color: COLORS.purple, kind: 'purpleBlock' },
+        { x: 416, y: 526, w: 40, h: 64, color: COLORS.purple, kind: 'purpleBlock' }
+      ];
+
+      const slopedPlatforms = [
+        // Monster shelter sloped floor
+        { x1: 468, y1: 514, x2: 604, y2: 466, hasMonster: true },
+        // Monster shelter roof
+        { x1: 486, y1: 404, x2: 604, y2: 392 },
+        // Right diagonal ramp
+        { x1: 586, y1: 368, x2: 656, y2: 304 },
+        // Long middle green platform
+        { x1: 360, y1: 310, x2: 594, y2: 294 },
+        // Small green stepping dash (left of red hazard bar)
+        { x1: 282, y1: 224, x2: 348, y2: 224 },
+        // Upper sloped green platform (above red hazard bar)
+        { x1: 392, y1: 174, x2: 646, y2: 126 },
+        // High-top bonus green ledge
+        { x1: 374, y1: 72, x2: 498, y2: 72 },
+        // Top-left platform leading to the drop chute
+        { x1: 114, y1: 94, x2: 298, y2: 94 }
+      ];
+
+      // Red Hazard Laser Line in the middle
+      const redLaser = { x1: 438, y1: 226, x2: 686, y2: 206 };
+
+      // Purple Arrow Booster Block (→) at the bottom of the left drop chute
+      const arrowBooster = { x: 22, y: 382, w: 60, h: 58, pulse: 0 };
+
+      // Yellow Crown inside the Secret Vault
+      const crown = { x: 186, y: 386, collected: false };
+
+      // Physics
+      const GRAVITY = 1480;
+      const MOVE_SPEED = 320;
+      const ACCEL = 2400;
+      const AIR_ACCEL = 1700;
+      const JUMP_VY = -685;
+
+      let state = 'playing', timeElapsed = 0, jumpCount = 0, hearts = 3;
+      let animTime = 0, boilFrame = 0, boilTimer = 0, screenShake = 0, hintAlpha = 1;
+      let particles = [];
+
+      const player = {
+        x: 192, y: 558, w: 48, h: 48, vx: 0, vy: 0,
+        grounded: false, onSlope: null, facing: 1,
+        coyote: 0, jumpBuffer: 0, invuln: 0, boostLock: 0,
+        scaleX: 1, scaleY: 1, blinkTimer: 2.2, isBlinking: false
+      };
+
+      const monster = {
+        t: 0.45, dir: 1, speed: 0.55,
+        x: 530, y: 470, w: 42, h: 40, angle: 0, hopPhase: 0
+      };
+
+      // --- Universal Linux / 8BitDo-Friendly Controller Engine ---
+      const kb = { left: false, right: false, jump: false };
+      const touch = { left: false, right: false, jump: false };
+      const gp = {
+        connected: false, index: null, restingAxes: [],
+        moveX: 0, jump: false, prevRestart: false, prevConfirm: false, activeVisual: false
+      };
+      let prevJumpHeld = false;
+
+      const gpBadge = document.getElementById('gpBadge');
+      const gpLabel = document.getElementById('gpLabel');
+
+      function setGamepadConnected(pad) {
+        if (pad) {
+          gp.connected = true;
+          gp.index = pad.index;
+          gp.restingAxes = pad.axes ? Array.from(pad.axes) : [];
+          gpBadge.classList.add('connected');
+          const id = (pad.id || '').toLowerCase();
+          if (id.includes('8bitdo')) gpLabel.textContent = '8BitDo';
+          else if (id.includes('xbox') || id.includes('xinput')) gpLabel.textContent = 'Xbox Pad';
+          else if (id.includes('playstation') || id.includes('dual') || id.includes('054c')) gpLabel.textContent = 'PS Pad';
+          else if (id.includes('nintendo') || id.includes('pro controller')) gpLabel.textContent = 'Switch Pad';
+          else gpLabel.textContent = 'Controller';
+        } else {
+          gp.connected = false; gp.index = null; gp.moveX = 0; gp.jump = false;
+          gpBadge.classList.remove('connected', 'active');
+        }
+      }
+
+      window.addEventListener('gamepadconnected', (e) => setGamepadConnected(e.gamepad));
+      window.addEventListener('gamepaddisconnected', (e) => {
+        if (gp.index === e.gamepad.index) {
+          const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+          setGamepadConnected(pads.find(p => p && p.connected && p.index !== e.gamepad.index) || null);
+        }
+      });
+
+      function rumble(duration = 120, strong = 0.4, weak = 0.4) {
+        if (!navigator.getGamepads || gp.index === null) return;
+        const pad = navigator.getGamepads()[gp.index];
+        if (!pad) return;
+        try {
+          if (pad.vibrationActuator && pad.vibrationActuator.playEffect) {
+            pad.vibrationActuator.playEffect('dual-rumble', { startDelay: 0, duration, strongMagnitude: strong, weakMagnitude: weak });
+          } else if (pad.hapticActuators && pad.hapticActuators[0] && pad.hapticActuators[0].pulse) {
+            pad.hapticActuators[0].pulse(Math.max(strong, weak), duration);
+          }
+        } catch (_) {}
+      }
+
+      function pollGamepad() {
+        if (!navigator.getGamepads) return;
+        const pads = navigator.getGamepads();
+        let pad = gp.index !== null ? pads[gp.index] : null;
+        if (!pad || !pad.connected) {
+          pad = Array.from(pads).find(p => p && p.connected) || null;
+          if (pad) setGamepadConnected(pad);
+          else if (gp.connected) setGamepadConnected(null);
+        }
+        if (!pad) return;
+
+        const btn = (i) => Boolean(pad.buttons[i] && pad.buttons[i].pressed);
+        const axes = pad.axes || [];
+        const DEAD = 0.22;
+
+        // 1. Left stick X (Axis 0)
+        let axisX = 0;
+        if (axes.length > 0 && Math.abs(axes[0]) > DEAD) {
+          axisX = Math.sign(axes[0]) * ((Math.abs(axes[0]) - DEAD) / (1 - DEAD));
+        }
+
+        // 2. Non-standard Linux / 8BitDo D-Pad X axes (commonly Axis 6, or Axis 4 if resting near 0)
+        for (const idx of [6, 4]) {
+          if (axes.length > idx) {
+            const rest = gp.restingAxes[idx] ?? 0;
+            if (Math.abs(rest) < 0.3 && Math.abs(axes[idx]) > 0.5) {
+              axisX = Math.sign(axes[idx]);
+            }
+          }
+        }
+
+        // 3. Linux HAT switch on Axis 9 (Switch / D-Input controllers)
+        let hatUp = false;
+        if (axes.length > 9) {
+          const h = axes[9];
+          if (Math.abs(h) <= 1.05) {
+            if (Math.abs(h - 0.714) < 0.15 || Math.abs(h - 0.429) < 0.15 || Math.abs(h - 1.0) < 0.15) {
+              // 0.714 = Left, 0.429 = Down-Left, 1.0 = Up-Left
+              if (Math.abs(h - 0.714) < 0.15 || Math.abs(h - 0.429) < 0.15 || Math.abs(h - 1.0) < 0.15) {
+                if (Math.abs(h - 0.714) < 0.15 || Math.abs(h - 1.0) < 0.15) axisX = -1;
+              }
+            }
+            if (Math.abs(h - (-0.429)) < 0.15 || Math.abs(h - (-0.714)) < 0.15 || Math.abs(h - (-0.143)) < 0.15) {
+              axisX = 1;
+            }
+            if (Math.abs(h - (-1.0)) < 0.15) hatUp = true;
+          }
+        }
+
+        // 4. Standard D-Pad Buttons (14 = Left, 15 = Right)
+        if (btn(14)) axisX = -1;
+        else if (btn(15)) axisX = 1;
+
+        gp.moveX = Math.max(-1, Math.min(1, axisX));
+
+        // Jump: Face buttons 0..5, D-Pad Up (12), or Linux D-Pad Y Axis 7 < -0.5
+        let dpadUpAxis = false;
+        if (axes.length > 7 && Math.abs(gp.restingAxes[7] ?? 0) < 0.3 && axes[7] < -0.5) dpadUpAxis = true;
+        const jumpNow = btn(0) || btn(1) || btn(2) || btn(3) || btn(4) || btn(5) || btn(12) || dpadUpAxis || hatUp;
+        gp.jump = jumpNow;
+
+        // Restart: Start/Options/Select/Plus/Minus (buttons 8, 9, 10, 11)
+        const restartNow = btn(8) || btn(9);
+        if (restartNow && !gp.prevRestart) { ensureAudio(); resetGame(); }
+        gp.prevRestart = restartNow;
+
+        const confirmNow = btn(0) || btn(1);
+        if (confirmNow && !gp.prevConfirm && state !== 'playing') { ensureAudio(); resetGame(); }
+        gp.prevConfirm = confirmNow;
+
+        const isActive = jumpNow || Math.abs(gp.moveX) > 0.15;
+        gpBadge.classList.toggle('active', isActive);
+        if (isActive) ensureAudio();
+      }
+
+      function getInput() {
+        const digitalX = ((kb.right || touch.right) ? 1 : 0) - ((kb.left || touch.left) ? 1 : 0);
+        const moveX = digitalX !== 0 ? digitalX : gp.moveX;
+        const jumpHeld = kb.jump || touch.jump || gp.jump;
+        const jumpJustPressed = jumpHeld && !prevJumpHeld;
+        prevJumpHeld = jumpHeld;
+        return { moveX, jumpHeld, jumpJustPressed };
+      }
+
+      function setKey(code, pressed) {
+        if (pressed) ensureAudio();
+        if (code === 'ArrowLeft' || code === 'KeyA') kb.left = pressed;
+        if (code === 'ArrowRight' || code === 'KeyD') kb.right = pressed;
+        if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') kb.jump = pressed;
+        if (pressed && code === 'KeyR') resetGame();
+        if (pressed && (code === 'Enter' || code === 'Space') && state !== 'playing') resetGame();
+      }
+      window.addEventListener('keydown', (e) => {
+        if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space'].includes(e.code)) e.preventDefault();
+        setKey(e.code, true);
+      });
+      window.addEventListener('keyup', (e) => setKey(e.code, false));
+
+      function bindTouch(id, name) {
+        const el = document.getElementById(id);
+        const on = (e) => { e.preventDefault(); ensureAudio(); el.classList.add('active'); touch[name] = true; };
+        const off = (e) => { e.preventDefault(); el.classList.remove('active'); touch[name] = false; };
+        el.addEventListener('pointerdown', on);
+        el.addEventListener('pointerup', off);
+        el.addEventListener('pointercancel', off);
+        el.addEventListener('pointerleave', off);
+      }
+      bindTouch('btnLeft', 'left'); bindTouch('btnRight', 'right'); bindTouch('btnJump', 'jump');
+
+      // UI
+      const overlay = document.getElementById('overlay');
+      const overlayCard = document.getElementById('overlayCard');
+      const overlayTitle = document.getElementById('overlayTitle');
+      const overlayStats = document.getElementById('overlayStats');
+      const touchControls = document.getElementById('touchControls');
+      const padToggleBtn = document.getElementById('padToggleBtn');
+      const soundBtn = document.getElementById('soundBtn');
+
+      padToggleBtn.addEventListener('click', () => {
+        const shown = touchControls.classList.toggle('force-show');
+        padToggleBtn.classList.toggle('active-toggle', shown);
+      });
+      soundBtn.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        soundBtn.textContent = soundEnabled ? 'Sound: ON' : 'Sound: OFF';
+        if (soundEnabled) ensureAudio();
+      });
+      document.getElementById('restartBtn').addEventListener('click', () => { ensureAudio(); resetGame(); });
+      document.getElementById('playAgainBtn').addEventListener('click', () => { ensureAudio(); resetGame(); });
+
+      function showOverlay(kind) {
+        overlayCard.className = 'card ' + kind;
+        if (kind === 'win') {
+          overlayTitle.textContent = 'Secret Crown Claimed!';
+          overlayStats.textContent = `Time: ${timeElapsed.toFixed(1)}s  •  Jumps: ${jumpCount}  •  Hearts: ${hearts}/3`;
+          document.getElementById('playAgainBtn').textContent = 'Play Again';
+        } else {
+          overlayTitle.textContent = 'Out of Hearts!';
+          overlayStats.textContent = 'Dodge the horned monster, red laser, and lava!';
+          document.getElementById('playAgainBtn').textContent = 'Try Again';
+        }
+        overlay.classList.add('visible');
+      }
+
+      function spawnStart() {
+        player.x = 192; player.y = 558; player.vx = 0; player.vy = 0;
+        player.grounded = false; player.onSlope = null; player.facing = 1;
+        player.boostLock = 0; player.scaleX = 1; player.scaleY = 1;
+      }
+
+      function resetGame() {
+        state = 'playing'; timeElapsed = 0; jumpCount = 0; hearts = 3;
+        screenShake = 0; crown.collected = false; arrowBooster.pulse = 0;
+        player.invuln = 0; player.jumpBuffer = 0; particles = [];
+        monster.t = 0.45; monster.dir = 1;
+        spawnStart();
+        overlay.classList.remove('visible');
+      }
+
+      function addParticles(x, y, color, count = 10, speed = 220, up = true) {
+        for (let i = 0; i < count; i++) {
+          const a = up ? -Math.PI * Math.random() : Math.PI * 2 * Math.random();
+          const s = speed * (0.35 + Math.random() * 0.75);
+          particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - (up ? 50 : 0), size: 4 + Math.random() * 5, color, life: 0.4 + Math.random() * 0.4, maxLife: 0.8 });
+        }
+      }
+
+      function hurtPlayer(respawn) {
+        if (player.invuln > 0 || state !== 'playing') return;
+        hearts -= 1; screenShake = 10;
+        SFX.hurt(); rumble(220, 0.7, 0.5);
+        addParticles(player.x, player.y, COLORS.red, 16, 250, false);
+        if (hearts <= 0) { state = 'lost'; showOverlay('lose'); return; }
+        player.invuln = 1.5;
+        if (respawn) { spawnStart(); player.vy = -160; }
+        else { player.vy = -380; player.vx = player.x < monster.x ? -240 : 240; player.grounded = false; }
+      }
+
+      function slopeYAt(p, x) {
+        const t = Math.max(0, Math.min(1, (x - p.x1) / (p.x2 - p.x1)));
+        return p.y1 + t * (p.y2 - p.y1);
+      }
+
+      // Distance from point to segment (for red laser collision)
+      function distToSegment(px, py, x1, y1, x2, y2) {
+        const dx = x2 - x1, dy = y2 - y1;
+        const len2 = dx * dx + dy * dy;
+        let t = ((px - x1) * dx + (py - y1) * dy) / len2;
+        t = Math.max(0, Math.min(1, t));
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+      }
+
+      function update(dt) {
+        pollGamepad();
+        const input = getInput();
+
+        animTime += dt;
+        boilTimer += dt;
+        if (boilTimer > 0.14) { boilTimer = 0; boilFrame = (boilFrame + 1) % 3; }
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 28);
+        if (arrowBooster.pulse > 0) arrowBooster.pulse = Math.max(0, arrowBooster.pulse - dt * 3.2);
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt;
+          if (p.life <= 0) { particles.splice(i, 1); continue; }
+          p.vy += 520 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        }
+
+        // Monster patrol on shelter slope
+        const mPlat = slopedPlatforms[0];
+        monster.t += monster.dir * monster.speed * dt;
+        if (monster.t > 0.78) { monster.t = 0.78; monster.dir = -1; }
+        if (monster.t < 0.18) { monster.t = 0.18; monster.dir = 1; }
+        monster.x = mPlat.x1 + monster.t * (mPlat.x2 - mPlat.x1);
+        monster.hopPhase += dt * 9;
+        monster.y = slopeYAt(mPlat, monster.x) - monster.h / 2 - Math.abs(Math.sin(monster.hopPhase)) * 4;
+        monster.angle = Math.atan2(mPlat.y2 - mPlat.y1, mPlat.x2 - mPlat.x1);
+
+        if (state === 'won') {
+          player.vy += GRAVITY * dt;
+          player.y += player.vy * dt;
+          const floorY = 442;
+          if (player.y + player.h / 2 >= floorY) {
+            player.y = floorY - player.h / 2;
+            player.vy = -310;
+            player.scaleX = 1.2; player.scaleY = 0.82;
+          }
+          player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 10);
+          player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 10);
+          return;
+        }
+        if (state !== 'playing') return;
+
+        timeElapsed += dt;
+        if (timeElapsed > 4 && hintAlpha > 0) hintAlpha = Math.max(0, hintAlpha - dt * 0.45);
+        if (input.jumpJustPressed) player.jumpBuffer = 0.12;
+        if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+        if (player.coyote > 0) player.coyote = Math.max(0, player.coyote - dt);
+        if (player.jumpBuffer > 0) player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+        if (player.boostLock > 0) player.boostLock = Math.max(0, player.boostLock - dt);
+
+        player.blinkTimer -= dt;
+        if (player.blinkTimer <= 0) {
+          player.isBlinking = !player.isBlinking;
+          player.blinkTimer = player.isBlinking ? 0.11 : (2 + Math.random() * 2.5);
+        }
+
+        if (player.boostLock <= 0) {
+          if (Math.abs(input.moveX) > 0.05) player.facing = Math.sign(input.moveX);
+          const accel = player.grounded ? ACCEL : AIR_ACCEL;
+          const targetVx = input.moveX * MOVE_SPEED;
+          if (player.vx < targetVx) player.vx = Math.min(targetVx, player.vx + accel * dt);
+          else if (player.vx > targetVx) player.vx = Math.max(targetVx, player.vx - accel * dt);
+        }
+
+        if (player.jumpBuffer > 0 && (player.grounded || player.coyote > 0)) {
+          player.vy = JUMP_VY;
+          player.grounded = false; player.onSlope = null;
+          player.coyote = 0; player.jumpBuffer = 0;
+          player.scaleX = 0.78; player.scaleY = 1.24;
+          jumpCount++; SFX.jump();
+          addParticles(player.x, player.y + player.h / 2, COLORS.green, 6, 120, true);
+        }
+
+        if (!input.jumpHeld && player.vy < -240) player.vy *= Math.pow(0.45, dt * 10);
+
+        player.vy = Math.min(1050, player.vy + GRAVITY * dt);
+
+        const prevX = player.x, prevY = player.y, prevBottom = prevY + player.h / 2;
+
+        // Horizontal movement
+        player.x += player.vx * dt;
+        if (player.x - player.w / 2 < 8) { player.x = 8 + player.w / 2; player.vx = 0; }
+
+        for (const b of solidBlocks) {
+          if (player.x + player.w / 2 > b.x && player.x - player.w / 2 < b.x + b.w &&
+              player.y + player.h / 2 > b.y + 4 && player.y - player.h / 2 < b.y + b.h - 4) {
+            if (player.vx > 0 && prevX + player.w / 2 <= b.x + 8) { player.x = b.x - player.w / 2; player.vx = 0; }
+            else if (player.vx < 0 && prevX - player.w / 2 >= b.x + b.w - 8) { player.x = b.x + b.w + player.w / 2; player.vx = 0; }
+          }
+        }
+
+        // Vertical movement
+        const wasGrounded = player.grounded, prevSlope = player.onSlope;
+        player.y += player.vy * dt;
+        player.grounded = false; player.onSlope = null;
+
+        for (const b of solidBlocks) {
+          if (player.x + player.w / 2 > b.x + 3 && player.x - player.w / 2 < b.x + b.w - 3 &&
+              player.y + player.h / 2 > b.y && player.y - player.h / 2 < b.y + b.h) {
+            if (player.vy >= 0 && prevBottom <= b.y + 18) {
+              player.y = b.y - player.h / 2;
+              if (!wasGrounded && player.vy > 220) { player.scaleX = 1.2; player.scaleY = 0.82; }
+              player.vy = 0; player.grounded = true;
+            } else if (player.vy < 0 && prevY - player.h / 2 >= b.y + b.h - 16) {
+              player.y = b.y + b.h + player.h / 2; player.vy = 0;
+            }
+          }
+        }
+
+        if (!player.grounded && player.vy >= 0) {
+          const fw = player.w * 0.42;
+          for (const plat of slopedPlatforms) {
+            if (player.x + fw >= plat.x1 && player.x - fw <= plat.x2) {
+              const sy = slopeYAt(plat, player.x);
+              const cb = player.y + player.h / 2;
+              const snap = (prevSlope === plat) ? 20 : 12;
+              if (prevBottom <= sy + snap && cb >= sy - 5) {
+                player.y = sy - player.h / 2;
+                if (!wasGrounded && player.vy > 240) { player.scaleX = 1.2; player.scaleY = 0.82; }
+                player.vy = 0; player.grounded = true; player.onSlope = plat;
+                break;
+              }
+            }
+          }
+        }
+
+        if (!player.grounded && prevSlope && player.vy >= 0 && player.vy < 140) {
+          const fw = player.w * 0.42;
+          if (player.x + fw >= prevSlope.x1 && player.x - fw <= prevSlope.x2) {
+            const sy = slopeYAt(prevSlope, player.x);
+            if (Math.abs((player.y + player.h / 2) - sy) < 16) {
+              player.y = sy - player.h / 2; player.vy = 0; player.grounded = true; player.onSlope = prevSlope;
+            }
+          }
+        }
+
+        if (player.grounded) player.coyote = 0.11;
+        player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 13);
+        player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 13);
+
+        // Purple Arrow Booster (→) launches player right into the Crown Vault!
+        if (player.boostLock <= 0 &&
+            player.x + player.w / 2 > arrowBooster.x && player.x - player.w / 2 < arrowBooster.x + arrowBooster.w &&
+            player.y + player.h / 2 > arrowBooster.y && player.y - player.h / 2 < arrowBooster.y + arrowBooster.h) {
+          player.vx = 520;
+          player.vy = -190;
+          player.facing = 1;
+          player.boostLock = 0.28;
+          arrowBooster.pulse = 1;
+          player.scaleX = 1.32; player.scaleY = 0.74;
+          SFX.boost(); rumble(140, 0.35, 0.7);
+          addParticles(arrowBooster.x + arrowBooster.w, arrowBooster.y + arrowBooster.h / 2, COLORS.purple, 16, 260, false);
+        }
+
+        // Hazards: Bottom Lava, Right Lava Wall, Red Laser, Monster
+        const botWave = LAVA_BOTTOM_Y + Math.sin(player.x * 0.025 + animTime * 3.2) * 7;
+        const rightWave = LAVA_RIGHT_X + Math.sin(player.y * 0.025 + animTime * 3.2) * 7;
+        if (player.y + player.h / 2 > botWave + 4 || player.x + player.w / 2 > rightWave - 2) {
+          hurtPlayer(true);
+        }
+
+        if (distToSegment(player.x, player.y, redLaser.x1, redLaser.y1, redLaser.x2, redLaser.y2) < 23) {
+          hurtPlayer(true);
+        }
+
+        if (Math.abs(player.x - monster.x) < 34 && Math.abs(player.y - (monster.y - 6)) < 36) {
+          hurtPlayer(false);
+        }
+
+        // Win: Yellow Crown
+        if (!crown.collected && Math.abs(player.x - crown.x) < 48 && Math.abs(player.y - crown.y) < 48) {
+          crown.collected = true; state = 'won';
+          SFX.win(); rumble(150, 0.4, 0.75);
+          setTimeout(() => rumble(200, 0.5, 0.8), 180);
+          [COLORS.yellow, COLORS.green, COLORS.purple, COLORS.red].forEach(c =>
+            addParticles(crown.x, crown.y, c, 14, 320, false));
+          setTimeout(() => showOverlay('win'), 550);
+        }
+      }
+
+      // --- Drawing Helpers ---
+      function wobble(seed) {
+        const s = Math.sin(seed * 127.1 + boilFrame * 311.7) * 43758.5453;
+        return (s - Math.floor(s) - 0.5) * 2.0;
+      }
+      function drawMarkerLine(x1, y1, x2, y2, color, width = 9, seed = 1) {
+        ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width;
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x1 + wobble(seed) * 0.5, y1 + wobble(seed + 1) * 0.5);
+        ctx.quadraticCurveTo((x1 + x2) / 2 + wobble(seed + 2), (y1 + y2) / 2 + wobble(seed + 3), x2 + wobble(seed + 4) * 0.5, y2 + wobble(seed + 5) * 0.5);
+        ctx.stroke(); ctx.restore();
+      }
+      function drawMarkerRect(x, y, w, h, color, fill = null, width = 7, seed = 10) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x + wobble(seed), y + wobble(seed + 1));
+        ctx.lineTo(x + w + wobble(seed + 2), y + wobble(seed + 3));
+        ctx.lineTo(x + w + wobble(seed + 4), y + h + wobble(seed + 5));
+        ctx.lineTo(x + wobble(seed + 6), y + h + wobble(seed + 7));
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.stroke(); ctx.restore();
+      }
+
+      function drawStructure() {
+        // Left Vault + Start Room + Upper Left L-wall
+        drawMarkerLine(118, 94, 298, 94, COLORS.green, 10, 10);
+        drawMarkerLine(118, 94, 118, 318, COLORS.green, 10, 12);
+        drawMarkerLine(118, 318, 265, 318, COLORS.green, 10, 14);
+        drawMarkerLine(265, 318, 265, 448, COLORS.green, 10, 16);
+        drawMarkerLine(118, 448, 265, 448, COLORS.green, 10, 18);
+        drawMarkerLine(118, 448, 118, 604, COLORS.green, 10, 20);
+        drawMarkerLine(118, 604, 268, 604, COLORS.green, 10, 22);
+        // Catch floor under arrow launcher
+        drawMarkerLine(14, 448, 98, 448, COLORS.green, 9, 24);
+        // Monster shelter backboard
+        drawMarkerLine(602, 394, 602, 468, COLORS.green, 9, 26);
+
+        // 3 Purple Blocks
+        for (let i = 8; i <= 10; i++) {
+          const b = solidBlocks[i];
+          drawMarkerRect(b.x, b.y, b.w, b.h, COLORS.purple, COLORS.purpleLight, 7, 40 + i * 5);
+        }
+
+        // Sloped Green Platforms
+        slopedPlatforms.forEach((p, idx) => {
+          drawMarkerLine(p.x1, p.y1, p.x2, p.y2, COLORS.green, 9.5, 100 + idx * 9);
+        });
+        // Decorative Y-twig on middle platform (from drawing!)
+        drawMarkerLine(472, 302, 540, 280, COLORS.green, 7, 199);
+
+        // Red Laser Hazard Line (with subtle pulsing aura)
+        ctx.save();
+        ctx.strokeStyle = `rgba(230, 46, 69, ${0.22 + Math.sin(animTime * 8) * 0.12})`;
+        ctx.lineWidth = 20; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(redLaser.x1, redLaser.y1); ctx.lineTo(redLaser.x2, redLaser.y2); ctx.stroke();
+        ctx.restore();
+        drawMarkerLine(redLaser.x1, redLaser.y1, redLaser.x2, redLaser.y2, COLORS.red, 9.5, 250);
+      }
+
+      function drawArrowBooster() {
+        const b = arrowBooster;
+        const sc = 1 + b.pulse * 0.25;
+        ctx.save();
+        ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+        ctx.scale(sc, sc);
+        drawMarkerRect(-b.w / 2, -b.h / 2, b.w, b.h, COLORS.purple, COLORS.purpleLight, 7, 300);
+        // Bold right arrow (→) matching drawing!
+        const shift = Math.sin(animTime * 6) * 3;
+        ctx.strokeStyle = COLORS.purple; ctx.lineWidth = 5.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-14 + shift, 0); ctx.lineTo(13 + shift, 0);
+        ctx.moveTo(3 + shift, -10); ctx.lineTo(14 + shift, 0); ctx.lineTo(3 + shift, 10);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawCrown(cx, cy, scale = 1) {
+        ctx.save();
+        ctx.translate(cx, cy); ctx.scale(scale, scale);
+        ctx.beginPath();
+        ctx.moveTo(-42, 26); ctx.lineTo(-40, -24 + wobble(401));
+        ctx.lineTo(-18, -2 + wobble(402)); ctx.lineTo(0, -30 + wobble(403));
+        ctx.lineTo(18, -2 + wobble(404)); ctx.lineTo(40, -24 + wobble(405));
+        ctx.lineTo(42, 26); ctx.closePath();
+        ctx.fillStyle = 'rgba(255, 245, 168, 0.72)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(214, 169, 19, 0.35)'; ctx.lineWidth = 12; ctx.lineJoin = 'round'; ctx.stroke();
+        ctx.strokeStyle = COLORS.yellow; ctx.lineWidth = 8.5; ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawMonster() {
+        ctx.save();
+        ctx.translate(monster.x, monster.y);
+        ctx.rotate(monster.angle + Math.sin(monster.hopPhase) * 0.05);
+        const hw = monster.w / 2, hh = monster.h / 2;
+        ctx.strokeStyle = COLORS.red; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        // Left & right horns
+        ctx.beginPath();
+        ctx.moveTo(-hw + 3, -hh + 2); ctx.quadraticCurveTo(-hw - 10, -hh - 16, -hw + 12, -hh - 24);
+        ctx.quadraticCurveTo(-hw + 6, -hh - 10, -hw + 14, -hh + 2);
+        ctx.fillStyle = COLORS.redLight; ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(hw - 3, -hh + 2); ctx.quadraticCurveTo(hw + 10, -hh - 16, hw - 12, -hh - 24);
+        ctx.quadraticCurveTo(hw - 6, -hh - 10, hw - 14, -hh + 2);
+        ctx.fill(); ctx.stroke();
+        drawMarkerRect(-hw, -hh, monster.w, monster.h, COLORS.red, COLORS.redLight, 6, 501);
+        ctx.fillStyle = COLORS.red;
+        const look = monster.dir * 3;
+        ctx.beginPath();
+        ctx.arc(-8 + look, -5, 3.2, 0, Math.PI * 2);
+        ctx.arc(8 + look, -5, 3.2, 0, Math.PI * 2);
+        ctx.arc(-3 + look, 7, 2.2, 0, Math.PI * 2);
+        ctx.arc(3 + look, 9, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawLava() {
+        ctx.save();
+        // Bottom Lava Fill & Line
+        ctx.beginPath();
+        ctx.moveTo(100, H);
+        for (let x = 100; x <= LAVA_RIGHT_X; x += 18) {
+          const y = LAVA_BOTTOM_Y + Math.sin(x * 0.028 + animTime * 3.2) * 7;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(W, LAVA_BOTTOM_Y); ctx.lineTo(W, H); ctx.closePath();
+        ctx.fillStyle = 'rgba(230, 46, 69, 0.14)'; ctx.fill();
+
+        // Right Lava Wall Fill
+        ctx.beginPath();
+        ctx.moveTo(W, 92);
+        for (let y = 92; y <= LAVA_BOTTOM_Y; y += 18) {
+          const x = LAVA_RIGHT_X + Math.sin(y * 0.028 + animTime * 3.2) * 7;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(W, LAVA_BOTTOM_Y); ctx.closePath();
+        ctx.fill();
+
+        // Continuous red wavy marker stroke (bottom + right wall!)
+        ctx.strokeStyle = COLORS.red; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let x = 104; x <= LAVA_RIGHT_X; x += 14) {
+          const y = LAVA_BOTTOM_Y + Math.sin(x * 0.028 + animTime * 3.2) * 7;
+          if (x === 104) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        for (let y = LAVA_BOTTOM_Y; y >= 92; y -= 14) {
+          const x = LAVA_RIGHT_X + Math.sin(y * 0.028 + animTime * 3.2) * 7;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawPlayer() {
+        if (player.invuln > 0 && Math.floor(player.invuln * 16) % 2 === 0) return;
+        ctx.save();
+        ctx.translate(player.x, player.y + player.h / 2);
+        ctx.scale(player.scaleX, player.scaleY);
+        ctx.translate(0, -player.h / 2);
+
+        const hw = player.w / 2, hh = player.h / 2;
+        drawMarkerRect(-hw, -hh, player.w, player.h, COLORS.green, COLORS.greenLight, 7, 700);
+
+        // Cute green tuft on top-left & Purple Bow on top-right (matching Page 1!)
+        ctx.fillStyle = COLORS.green;
+        ctx.beginPath(); ctx.arc(-6, -hh - 5, 6, 0, Math.PI * 2); ctx.fill();
+
+        ctx.save();
+        ctx.translate(10, -hh - 6); ctx.rotate(0.25);
+        ctx.fillStyle = COLORS.purple;
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(-12, -7); ctx.lineTo(-12, 7); ctx.closePath();
+        ctx.moveTo(0, 0); ctx.lineTo(12, -7); ctx.lineTo(12, 7); ctx.closePath();
+        ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        // Big expressive round eyes + cute dots (matching Page 1!)
+        const lx = player.facing * 2.5, ly = Math.max(-2, Math.min(2, player.vy * 0.004));
+        ctx.strokeStyle = COLORS.green; ctx.lineWidth = 4;
+        if (player.isBlinking) {
+          ctx.beginPath();
+          ctx.moveTo(-13 + lx, -6 + ly); ctx.lineTo(-4 + lx, -6 + ly);
+          ctx.moveTo(4 + lx, -6 + ly); ctx.lineTo(13 + lx, -6 + ly);
+          ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.arc(-9 + lx, -6 + ly, 6, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(9 + lx, -6 + ly, 6, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = COLORS.green;
+          ctx.beginPath();
+          ctx.arc(-9 + lx * 1.4, -6 + ly, 2.2, 0, Math.PI * 2);
+          ctx.arc(9 + lx * 1.4, -6 + ly, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Little mouth & purple cheek dot
+        ctx.fillStyle = COLORS.green;
+        ctx.beginPath(); ctx.arc(lx, 10, 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = COLORS.purple;
+        ctx.beginPath(); ctx.arc(-11 + lx, 9, 2.4, 0, Math.PI * 2); ctx.arc(11 + lx, 9, 2.4, 0, Math.PI * 2); ctx.fill();
+
+        if (crown.collected) drawCrown(0, -hh - 20, 0.44);
+        ctx.restore();
+      }
+
+      function drawHUD() {
+        ctx.save();
+        for (let i = 0; i < 3; i++) {
+          const hx = 740 + i * 30, hy = 68;
+          ctx.beginPath();
+          ctx.moveTo(hx, hy + 8);
+          ctx.bezierCurveTo(hx - 13, hy - 2, hx - 11, hy - 13, hx, hy - 5);
+          ctx.bezierCurveTo(hx + 11, hy - 13, hx + 13, hy - 2, hx, hy + 8);
+          ctx.closePath();
+          if (i < hearts) { ctx.fillStyle = COLORS.red; ctx.fill(); }
+          ctx.strokeStyle = COLORS.red; ctx.lineWidth = 2.8; ctx.stroke();
+        }
+        ctx.font = '700 19px "Comic Sans MS", "Chalkboard SE", sans-serif';
+        ctx.fillStyle = '#4a5568'; ctx.textAlign = 'right';
+        ctx.fillText(`${timeElapsed.toFixed(1)}s`, 900, 74);
+
+        if (hintAlpha > 0 && state === 'playing') {
+          ctx.globalAlpha = hintAlpha * 0.85;
+          ctx.textAlign = 'center'; ctx.fillStyle = COLORS.purple;
+          ctx.fillText('Climb up & drop left onto the Purple Arrow!', 500, 36);
+        }
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.save();
+        if (screenShake > 0) ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+        drawStructure();
+        drawArrowBooster();
+        if (!crown.collected) drawCrown(crown.x, crown.y + Math.sin(animTime * 3.4) * 4, 1);
+        drawMonster();
+        drawLava();
+        drawPlayer();
+        for (const p of particles) {
+          const a = Math.max(0, p.life / p.maxLife);
+          ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.size * a, 0, Math.PI * 2); ctx.fill();
+          ctx.restore();
+        }
+        drawHUD();
+        ctx.restore();
+      }
+
+      let last = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - last) / 1000, 0.033);
+        last = now;
+        update(dt); render();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

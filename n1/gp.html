@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Linux / 8BitDo Web Gamepad & WebHID Tester</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      line-height: 1.45;
+    }
+    h1 { margin: 0 0 8px; font-size: 20px; color: #38bdf8; }
+    .sub { color: #94a3b8; font-size: 13px; margin-bottom: 16px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .panel {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #a5b4fc;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .ok { background: #064e3b; color: #34d399; }
+    .warn { background: #78350f; color: #fbbf24; }
+    .err { background: #7f1d1d; color: #f87171; }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      padding: 4px 0;
+      border-bottom: 1px solid #293548;
+      font-size: 13px;
+    }
+    .row:last-child { border-bottom: none; }
+
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-right: 8px;
+      margin-bottom: 8px;
+    }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #475569; }
+    button.secondary:hover { background: #334155; }
+
+    .axes-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .axis-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 64px;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .bar-bg {
+      position: relative;
+      height: 14px;
+      background: #0f172a;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid #334155;
+    }
+    .bar-center {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: #475569;
+    }
+    .bar-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: #38bdf8;
+    }
+
+    .buttons-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .btn-cell {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 6px 4px;
+      text-align: center;
+      font-size: 11px;
+      transition: background 0.05s, border-color 0.05s;
+    }
+    .btn-cell.pressed {
+      background: #059669;
+      border-color: #34d399;
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .log {
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px;
+      height: 150px;
+      overflow-y: auto;
+      font-size: 12px;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+    }
+    .pad-card {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .pad-title {
+      font-weight: 700;
+      color: #38bdf8;
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .meta { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
+
+    .tips {
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .tips code {
+      background: #0f172a;
+      padding: 2px 5px;
+      border-radius: 4px;
+      color: #fbbf24;
+    }
+    .tips li { margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Linux / 8BitDo Web Gamepad &amp; WebHID Tester</h1>
+  <div class="sub">
+    Connect your 8BitDo and <strong>press any button or move a stick</strong> to wake up the browser Gamepad API.
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Environment Check</h2>
+      <div class="row"><span>Protocol</span><span id="envProto"></span></div>
+      <div class="row"><span>Secure Context</span><span id="envSecure"></span></div>
+      <div class="row"><span>Gamepad API</span><span id="envGamepad"></span></div>
+      <div class="row"><span>WebHID API</span><span id="envHid"></span></div>
+      <div class="row"><span>Browser</span><span id="envBrowser" style="text-align:right;max-width:65%;word-break:break-word;"></span></div>
+      <div style="margin-top:12px;">
+        <button id="copyBtn">Copy Diagnostic Report</button>
+        <button id="hidBtn" class="secondary">Test WebHID (Raw USB/BT)</button>
+        <button id="rumbleBtn" class="secondary">Test Rumble</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Live Event Log</h2>
+      <div class="log" id="eventLog">Waiting for controller input...\n</div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-bottom:16px;">
+    <h2>Detected Gamepads (<span id="padCount">0</span>)</h2>
+    <div id="padsContainer">
+      <div style="color:#94a3b8;font-size:13px;">
+        No gamepads reported by <code>navigator.getGamepads()</code> yet. Press a button on your 8BitDo!
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="hidPanel" style="display:none;margin-bottom:16px;">
+    <h2>WebHID Raw Input Stream</h2>
+    <div class="log" id="hidLog"></div>
+  </div>
+
+  <div class="panel tips">
+    <h2>Quick Linux + 8BitDo Troubleshooting</h2>
+    <ul>
+      <li><strong>Run via localhost instead of <code>file://</code>:</strong> In this folder, run <code>python3 -m http.server 8000</code> and open <code>http://localhost:8000/gamepad-tester.html</code>.</li>
+      <li><strong>Check if Linux sees the controller:</strong> Run <code>ls -l /dev/input/js* /dev/input/by-id/*</code> in terminal. If nothing appears, check the 8BitDo mode switch (<strong>X</strong> = X-Input works best on Linux).</li>
+      <li><strong>Snap Browser Sandbox:</strong> Run <code>sudo snap connect chromium:joystick</code> or <code>sudo snap connect firefox:joystick</code>, then restart the browser.</li>
+      <li><strong>Flatpak Browser Sandbox:</strong> Allow devices with <code>flatpak override --user --device=all com.google.Chrome</code> (or your browser's Flatpak ID) and restart it.</li>
+      <li><strong>8BitDo Ultimate 2.4GHz Dongle on Linux:</strong> Sometimes requires an <code>xpad</code> udev rule (<code>idVendor=2dc8</code>) if it isn't automatically bound to the <code>xpad</code> driver.</li>
+    </ul>
+  </div>
+
+  <script>
+    const logEl = document.getElementById('eventLog');
+    const padsContainer = document.getElementById('padsContainer');
+    const padCountEl = document.getElementById('padCount');
+    const hidPanel = document.getElementById('hidPanel');
+    const hidLog = document.getElementById('hidLog');
+
+    function log(msg) {
+      const t = new Date().toLocaleTimeString();
+      logEl.textContent += `[${t}] ${msg}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function badge(text, cls) {
+      return `<span class="badge ${cls}">${text}</span>`;
+    }
+
+    // Populate environment info
+    const isFile = location.protocol === 'file:';
+    document.getElementById('envProto').innerHTML = badge(location.protocol, isFile ? 'warn' : 'ok');
+    document.getElementById('envSecure').innerHTML = badge(String(window.isSecureContext), window.isSecureContext ? 'ok' : 'warn');
+    document.getElementById('envGamepad').innerHTML = badge('getGamepads' in navigator ? 'Supported' : 'Missing', 'getGamepads' in navigator ? 'ok' : 'err');
+    document.getElementById('envHid').innerHTML = badge('hid' in navigator ? 'Supported' : 'Unavailable', 'hid' in navigator ? 'ok' : 'warn');
+    document.getElementById('envBrowser').textContent = navigator.userAgent;
+
+    if (isFile) {
+      log('Notice: Opened via file://. If controller fails, try serving over http://localhost.');
+    }
+
+    // Track previous states to log newly pressed buttons & moved axes
+    const prevBtnState = new Map();
+    const prevAxisState = new Map();
+
+    window.addEventListener('gamepadconnected', (e) => {
+      log(`CONNECTED [slot ${e.gamepad.index}]: "${e.gamepad.id}" (mapping: "${e.gamepad.mapping || 'none'}", axes: ${e.gamepad.axes.length}, buttons: ${e.gamepad.buttons.length})`);
+    });
+
+    window.addEventListener('gamepaddisconnected', (e) => {
+      log(`DISCONNECTED [slot ${e.gamepad.index}]: "${e.gamepad.id}"`);
+      prevBtnState.delete(e.gamepad.index);
+      prevAxisState.delete(e.gamepad.index);
+    });
+
+    function renderGamepads() {
+      const rawPads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+      const pads = rawPads.filter(p => p && p.connected);
+      padCountEl.textContent = pads.length;
+
+      if (pads.length === 0) {
+        if (!padsContainer.dataset.empty) {
+          padsContainer.dataset.empty = '1';
+          padsContainer.innerHTML = `<div style="color:#94a3b8;font-size:13px;">No gamepads reported by <code>navigator.getGamepads()</code> yet. Press a button on your 8BitDo!</div>`;
+        }
+        return;
+      }
+
+      delete padsContainer.dataset.empty;
+
+      let html = '';
+      for (const gp of pads) {
+        // Log button changes
+        const prevB = prevBtnState.get(gp.index) || [];
+        gp.buttons.forEach((b, i) => {
+          if (b.pressed && !prevB[i]) {
+            log(`Pad ${gp.index} -> Button [${i}] PRESSED (val=${b.value.toFixed(2)})`);
+          }
+        });
+        prevBtnState.set(gp.index, gp.buttons.map(b => b.pressed));
+
+        // Log significant axis changes
+        const prevA = prevAxisState.get(gp.index) || [];
+        gp.axes.forEach((val, i) => {
+          const old = prevA[i] ?? 0;
+          if (Math.abs(val - old) > 0.45 && Math.abs(val) > 0.35) {
+            log(`Pad ${gp.index} -> Axis [${i}] moved to ${val.toFixed(2)}`);
+          }
+        });
+        prevAxisState.set(gp.index, gp.axes.slice());
+
+        const mappingBadge = gp.mapping === 'standard'
+          ? badge('standard', 'ok')
+          : badge(`non-standard ("${gp.mapping || 'empty'}")`, 'warn');
+
+        const rumbleSupport = (gp.vibrationActuator || (gp.hapticActuators && gp.hapticActuators.length))
+          ? badge('yes', 'ok')
+          : badge('no', 'warn');
+
+        const axesHtml = gp.axes.map((v, i) => {
+          const clamped = Math.max(-1, Math.min(1, v));
+          const leftPct = clamped >= 0 ? 50 : 50 + clamped * 50;
+          const widthPct = Math.abs(clamped) * 50;
+          return `
+            <div class="axis-row">
+              <span>Axis ${i}</span>
+              <div class="bar-bg">
+                <div class="bar-center"></div>
+                <div class="bar-fill" style="left:${leftPct}%;width:${widthPct}%;"></div>
+              </div>
+              <span style="text-align:right;">${v.toFixed(3)}</span>
+            </div>`;
+        }).join('');
+
+        const buttonsHtml = gp.buttons.map((b, i) => `
+          <div class="btn-cell ${b.pressed ? 'pressed' : ''}">
+            B${i}<br/>${b.value.toFixed(2)}
+          </div>
+        `).join('');
+
+        html += `
+          <div class="pad-card">
+            <div class="pad-title">[Slot ${gp.index}] ${gp.id}</div>
+            <div class="meta">
+              Mapping: ${mappingBadge} &nbsp;|&nbsp;
+              Axes: <strong>${gp.axes.length}</strong> &nbsp;|&nbsp;
+              Buttons: <strong>${gp.buttons.length}</strong> &nbsp;|&nbsp;
+              Rumble: ${rumbleSupport}
+            </div>
+            <div class="axes-list">${axesHtml || '<div class="meta">No axes</div>'}</div>
+            <div class="buttons-grid">${buttonsHtml || '<div class="meta">No buttons</div>'}</div>
+          </div>
+        `;
+      }
+      padsContainer.innerHTML = html;
+    }
+
+    function loop() {
+      renderGamepads();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+
+    // Rumble Test
+    document.getElementById('rumbleBtn').addEventListener('click', () => {
+      const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+      if (!pads.length) {
+        log('Rumble test: no gamepad detected.');
+        return;
+      }
+      const gp = pads[0];
+      if (gp.vibrationActuator && gp.vibrationActuator.playEffect) {
+        gp.vibrationActuator.playEffect('dual-rumble', {
+          startDelay: 0, duration: 250, weakMagnitude: 0.6, strongMagnitude: 0.6
+        }).then(() => log('Rumble triggered via vibrationActuator.'))
+          .catch(err => log('Rumble error: ' + err.message));
+      } else {
+        log('Gamepad does not expose vibrationActuator in this browser.');
+      }
+    });
+
+    // WebHID Test (great for checking raw 8BitDo access on Linux Chromium)
+    document.getElementById('hidBtn').addEventListener('click', async () => {
+      if (!('hid' in navigator)) {
+        log('WebHID is not supported in this browser (use Chromium/Chrome/Brave over http://localhost).');
+        return;
+      }
+      try {
+        const devices = await navigator.hid.requestDevice({ filters: [] });
+        if (!devices.length) {
+          log('WebHID: No device selected.');
+          return;
+        }
+        hidPanel.style.display = 'block';
+        for (const dev of devices) {
+          if (!dev.opened) await dev.open();
+          const vid = '0x' + dev.vendorId.toString(16).padStart(4, '0');
+          const pid = '0x' + dev.productId.toString(16).padStart(4, '0');
+          log(`WebHID OPENED: "${dev.productName}" (VID=${vid}, PID=${pid})`);
+          hidLog.textContent += `Opened ${dev.productName} (${vid}:${pid}) — press buttons to see raw bytes...\n`;
+          dev.addEventListener('inputreport', (ev) => {
+            const bytes = Array.from(new Uint8Array(ev.data.buffer))
+              .map(b => b.toString(16).padStart(2, '0')).join(' ');
+            hidLog.textContent = `Report #${ev.reportId}: ${bytes}\n` + hidLog.textContent.slice(0, 1200);
+          });
+        }
+      } catch (err) {
+        log('WebHID error: ' + err.message);
+      }
+    });
+
+    // Copy Diagnostic JSON Report
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      const pads = navigator.getGamepads
+        ? Array.from(navigator.getGamepads()).filter(Boolean).map(gp => ({
+            index: gp.index,
+            id: gp.id,
+            mapping: gp.mapping,
+            axesCount: gp.axes.length,
+            axesSample: gp.axes.map(v => Number(v.toFixed(3))),
+            buttonsCount: gp.buttons.length,
+            pressedButtons: gp.buttons.map((b, i) => b.pressed ? i : -1).filter(i => i >= 0)
+          }))
+        : [];
+
+      const report = {
+        protocol: location.protocol,
+        isSecureContext: window.isSecureContext,
+        userAgent: navigator.userAgent,
+        hasGamepadAPI: 'getGamepads' in navigator,
+        hasWebHID: 'hid' in navigator,
+        gamepads: pads
+      };
+
+      const text = JSON.stringify(report, null, 2);
+      try {
+        await navigator.clipboard.writeText(text);
+        log('Copied diagnostic report to clipboard!');
+      } catch {
+        log('Diagnostic Report:\n' + text);
+      }
+    });
+  </script>
+</body>
+</html>
